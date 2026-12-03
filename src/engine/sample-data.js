@@ -5,35 +5,35 @@ const I = (id) => ({ type: 'ingredient', id });
 const R = (id) => ({ type: 'recipe', id });
 const label = (contains, mayContain = []) => ({ contains, mayContain });
 
-export const SAMPLE_COMPANY = 'Northfield Bakehouse (fictional)';
+export const SAMPLE_COMPANY = 'Fernhollow Bakehouse (fictional)';
 
 export function sampleData() {
   return {
     company: SAMPLE_COMPANY,
     ingredients: [
-      ing('ING-FLOUR', 'Wheat flour', 'Millbrook Mills', ['WHEAT']),
-      ing('ING-RYE', 'Whole rye flour', 'Millbrook Mills', ['GLUTEN_CEREAL']),
-      ing('ING-OATS', 'Rolled oats', 'Prairie Grain Co.', ['GLUTEN_CEREAL']),
-      ing('ING-BUTTER', 'Unsalted butter', 'Greenvale Dairy', ['MILK']),
-      ing('ING-MILKPOWDER', 'Skimmed milk powder', 'Greenvale Dairy', ['MILK']),
-      ing('ING-WHEY', 'Whey protein concentrate', 'Greenvale Dairy', ['MILK']),
-      ing('ING-CHEESE', 'Cheddar cheese powder', 'Greenvale Dairy', ['MILK']),
-      ing('ING-EGG', 'Whole egg powder', 'Hillcrest Eggs', ['EGG']),
-      ing('ING-SUGAR', 'Cane sugar', 'Sweetfield Sugar'),
-      ing('ING-BROWNSUGAR', 'Light brown sugar', 'Sweetfield Sugar'),
-      ing('ING-HONEY', 'Clover honey', 'Bee Meadow Apiaries'),
-      ing('ING-CHOCCHIP', 'Semi-sweet chocolate chips', 'Cacao & Co.', ['MILK']),
-      ing('ING-COCOA', 'Cocoa powder', 'Cacao & Co.'),
-      ing('ING-VANILLA', 'Vanilla extract', 'Orchid Flavors'),
-      ing('ING-SALT', 'Sea salt', 'Coastline Salt'),
-      ing('ING-SODA', 'Baking soda', 'Coastline Salt'),
-      ing('ING-SUNOIL', 'High-oleic sunflower oil', 'Sunridge Oils'),
-      ing('ING-HAZELNUT', 'Roasted hazelnuts', 'Orchard Valley Nuts', ['TREE_NUT']),
-      ing('ING-ALMOND', 'Sliced almonds', 'Orchard Valley Nuts', ['TREE_NUT']),
-      ing('ING-PEANUTBUTTER', 'Peanut butter', 'Orchard Valley Nuts', ['PEANUT']),
-      ing('ING-RAISIN', 'Golden raisins (sulphite-treated)', 'Sunvine Dried Fruit', ['SULPHITE']),
-      ing('ING-SESAME', 'Hulled sesame seeds', 'Spice Route Ltd', ['SESAME']),
-      ing('ING-HERBS', 'Herb seasoning blend', 'Spice Route Ltd'),
+      ing('ING-FLOUR', 'Wheat flour', 'Ashcombe Mills', ['WHEAT']),
+      ing('ING-RYE', 'Whole rye flour', 'Ashcombe Mills', ['GLUTEN_CEREAL']),
+      ing('ING-OATS', 'Rolled oats', 'Thornbury Grain', ['GLUTEN_CEREAL']),
+      ing('ING-BUTTER', 'Unsalted butter', 'Pellworth Dairy', ['MILK']),
+      ing('ING-MILKPOWDER', 'Skimmed milk powder', 'Pellworth Dairy', ['MILK']),
+      ing('ING-WHEY', 'Whey protein concentrate', 'Pellworth Dairy', ['MILK']),
+      ing('ING-CHEESE', 'Cheddar cheese powder', 'Pellworth Dairy', ['MILK']),
+      ing('ING-EGG', 'Whole egg powder', 'Corran Hill Eggs', ['EGG']),
+      ing('ING-SUGAR', 'Cane sugar', 'Larkspur Sugar'),
+      ing('ING-BROWNSUGAR', 'Light brown sugar', 'Larkspur Sugar'),
+      ing('ING-HONEY', 'Clover honey', 'Oldwyck Apiaries'),
+      ing('ING-CHOCCHIP', 'Semi-sweet chocolate chips', 'Tamberlin Cacao', ['MILK']),
+      ing('ING-COCOA', 'Cocoa powder', 'Tamberlin Cacao'),
+      ing('ING-VANILLA', 'Vanilla extract', 'Vennor Flavors'),
+      ing('ING-SALT', 'Sea salt', 'Saltmere Supply'),
+      ing('ING-SODA', 'Baking soda', 'Saltmere Supply'),
+      ing('ING-SUNOIL', 'High-oleic sunflower oil', 'Halden Oils'),
+      ing('ING-HAZELNUT', 'Roasted hazelnuts', 'Hollowbrook Nuts', ['TREE_NUT']),
+      ing('ING-ALMOND', 'Sliced almonds', 'Hollowbrook Nuts', ['TREE_NUT']),
+      ing('ING-PEANUTBUTTER', 'Peanut butter', 'Hollowbrook Nuts', ['PEANUT']),
+      ing('ING-RAISIN', 'Golden raisins (sulphite-treated)', 'Merrow Dried Fruit', ['SULPHITE']),
+      ing('ING-SESAME', 'Hulled sesame seeds', 'Kestrel Spice Co.', ['SESAME']),
+      ing('ING-HERBS', 'Herb seasoning blend', 'Kestrel Spice Co.'),
     ],
     recipes: [
       { id: 'R-CHOCDOUGH', name: 'Chocolate chunk dough', kind: 'intermediate',
@@ -93,20 +93,20 @@ export function sampleData() {
 export const SAMPLE_SCENARIOS = [
   {
     id: 'choc-chip-supplier',
-    title: 'Switch chocolate chip supplier to Valrosa Foods',
+    title: 'Switch chocolate chip supplier to Brightmoor Cocoa Works',
     change: {
-      ingredientId: 'ING-CHOCCHIP', supplier: 'Valrosa Foods',
+      ingredientId: 'ING-CHOCCHIP', supplier: 'Brightmoor Cocoa Works',
       contains: ['MILK', 'SOY'], mayContain: ['SESAME'],
-      specRef: 'Valrosa spec VF-CC-55: sugar, chocolate liquor, cocoa butter, milk fat, soy lecithin. Produced in a facility that also handles sesame.',
+      specRef: 'Brightmoor spec BC-CC-55: sugar, chocolate liquor, cocoa butter, milk fat, soy lecithin. Produced in a facility that also handles sesame.',
     },
   },
   {
     id: 'herb-blend-reformulation',
     title: 'Herb seasoning blend reformulated with celery seed',
     change: {
-      ingredientId: 'ING-HERBS', supplier: 'Spice Route Ltd',
+      ingredientId: 'ING-HERBS', supplier: 'Kestrel Spice Co.',
       contains: ['CELERY'], mayContain: [],
-      specRef: 'Spice Route spec SR-HB-12 rev C: oregano, thyme, garlic, celery seed.',
+      specRef: 'Kestrel spec SR-HB-12 rev C: oregano, thyme, garlic, celery seed.',
     },
   },
 ];

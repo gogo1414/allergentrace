@@ -14,6 +14,17 @@ modules:
         function: resolver
       render: native
       title: AllergenTrace
+  jira:workflowValidator:
+    - key: allergen-review-gate
+      name: AllergenTrace review gate
+      description: Blocks the transition while an AllergenTrace change on this work item has open or uncreated review tasks.
+      expression: >-
+        issue.properties['allergentrace-change'] == null
+        || issue.properties['allergentrace-change'].stage == 'draft'
+        || issue.properties['allergentrace-change'].stage == 'approved'
+        || (issue.properties['allergentrace-change'].stage == 'assessed'
+            && issue.properties['allergentrace-change'].simulation.tasks.length == 0)
+      errorMessage: "AllergenTrace: this ingredient change still has allergen reviews to finish. Complete the review tasks, then use Approve and apply in the Allergen impact panel."
   rovo:agent:
     - key: allergen-analyst
       name: Allergen Analyst
@@ -104,7 +115,7 @@ modules:
           title: Scope
           type: string
           required: false
-          description: Optional free text such as "all". Ignored.
+          description: Optional filter in free text. Can name a market (US, EU, UK), a kind (label, supplier, line, over-declaration) and/or a product, for example "EU label" or "Honey Oat Granola". Leave empty for everything.
   function:
     - key: resolver
       handler: index.handler

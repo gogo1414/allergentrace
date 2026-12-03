@@ -75,7 +75,7 @@ test('approving a change applies spec, labels and cleaning scope and leaves no n
   const remaining = computeFindings(next);
   // Supplier cross-contact stays open until a PAL decision is recorded.
   assert.ok(remaining.every((f) => f.type === 'SUPPLIER_CROSS_CONTACT'));
-  assert.equal(next.ingredients.find((i) => i.id === 'ING-CHOCCHIP').supplier, 'Valrosa Foods');
+  assert.equal(next.ingredients.find((i) => i.id === 'ING-CHOCCHIP').supplier, 'Brightmoor Cocoa Works');
   assert.ok(next.recipes.find((r) => r.id === 'P-CLASSIC').labels.US.contains.includes('SOY'));
   assert.ok(next.lines.find((l) => l.id === 'L2').cleaningValidated.includes('SOY'));
   // original data is untouched

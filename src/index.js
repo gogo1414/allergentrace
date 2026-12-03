@@ -70,7 +70,7 @@ resolver.define('getFactory', async () => {
 
 resolver.define('loadSample', async (req) => {
   await store.setFactory(sampleData());
-  await store.appendAudit({ type: 'SAMPLE_LOADED', accountId: req.context.accountId, text: 'Loaded the Northfield Bakehouse sample factory (fictional).' });
+  await store.appendAudit({ type: 'SAMPLE_LOADED', accountId: req.context.accountId, text: 'Loaded the Fernhollow Bakehouse sample factory (fictional).' });
   return { ok: true };
 });
 
@@ -166,8 +166,10 @@ resolver.define('createTasks', async (req) => {
   if (!prop?.simulation) throw new Error('Calculate the impact first.');
   if (prop.tasks?.length) return changeState(issueKey);
   const settings = await store.getSettings();
+  // Unset owners fall back to the person creating the tasks, so nothing is left unassigned.
+  const me = req.context.accountId;
   const created = await jira.createReviewTasks(issueKey, prop.simulation.tasks, {
-    label: settings.labelOwner, line: settings.lineOwner, qa: settings.qaOwner,
+    label: settings.labelOwner ?? me, line: settings.lineOwner ?? me, qa: settings.qaOwner ?? me,
   });
   prop.tasks = created;
   prop.stage = 'in-review';
@@ -311,10 +313,26 @@ export async function actionWhereUsed(payload) {
   };
 }
 
-export async function actionOpenFindings() {
+// Optional free-text scope: a market (US, EU, UK), a finding kind (label, supplier, line, over) and/or a product name.
+function filterFindings(findings, scope) {
+  const q = String(scope ?? '').toLowerCase();
+  if (!q.trim() || /^(all|everything|any)$/.test(q.trim())) return findings;
+  const markets = ['us', 'eu', 'uk'].filter((m) => new RegExp(`\\b${m}\\b`).test(q)).map((m) => m.toUpperCase());
+  const kinds = [];
+  if (/label|declar|mandatory/.test(q)) kinds.push('LABEL_MISSING');
+  if (/supplier/.test(q)) kinds.push('SUPPLIER_CROSS_CONTACT');
+  if (/line|cleaning/.test(q)) kinds.push('LINE_CROSS_CONTACT');
+  if (/over/.test(q)) kinds.push('OVER_DECLARED');
+  const products = [...new Set(findings.map((f) => f.productName))].filter((n) => q.includes(n.toLowerCase()));
+  return findings.filter((f) => (!markets.length || !f.market || markets.includes(f.market))
+    && (!kinds.length || kinds.includes(f.type))
+    && (!products.length || products.includes(f.productName)));
+}
+
+export async function actionOpenFindings(payload = {}) {
   const data = await store.getFactory();
   if (!data.recipes.length) return noData;
-  const findings = computeFindings(data).map((f) => presentFinding(data, f));
+  const findings = filterFindings(computeFindings(data).map((f) => presentFinding(data, f)), payload.scope);
   return {
     status: 'ok',
     total: findings.length,
