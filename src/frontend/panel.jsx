@@ -1,0 +1,276 @@
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Box, Stack, Inline, Text, Strong, Heading, Button, LoadingButton, Select, Textfield, TextArea, Label,
+  SectionMessage, Lozenge, DynamicTable, EmptyState, Spinner, Link, xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+import { FindingsTable, CountLine, errorText, plural, names, shortDate, STATUS_APPEARANCE } from './common.jsx';
+
+const sectionStyle = xcss({ paddingBlockStart: 'space.200' });
+
+function ChangeForm({ meta, factory, initial, onSubmit, busy }) {
+  const [ingredientId, setIngredientId] = useState(initial?.ingredientId ?? '');
+  const [supplier, setSupplier] = useState(initial?.supplier ?? '');
+  const [contains, setContains] = useState(initial?.contains ?? []);
+  const [mayContain, setMayContain] = useState(initial?.mayContain ?? []);
+  const [specRef, setSpecRef] = useState(initial?.specRef ?? '');
+
+  const allergenOptions = meta.allergens.map((a) => ({ label: a.name, value: a.code }));
+  const ingOptions = factory.data.ingredients.map((i) => ({ label: `${i.name} (${i.supplier})`, value: i.id }));
+  const current = factory.data.ingredients.find((i) => i.id === ingredientId);
+
+  const pickIngredient = (opt) => {
+    const id = opt?.value ?? '';
+    setIngredientId(id);
+    const ing = factory.data.ingredients.find((i) => i.id === id);
+    if (ing) {
+      setSupplier(ing.supplier);
+      setContains(ing.contains);
+      setMayContain(ing.mayContain);
+    }
+  };
+  const loadScenario = (s) => {
+    setIngredientId(s.change.ingredientId);
+    setSupplier(s.change.supplier);
+    setContains(s.change.contains);
+    setMayContain(s.change.mayContain);
+    setSpecRef(s.change.specRef ?? '');
+  };
+  const scenarios = meta.scenarios.filter((s) => factory.data.ingredients.some((i) => i.id === s.change.ingredientId));
+  const toOpts = (codes) => allergenOptions.filter((o) => codes.includes(o.value));
+
+  return (
+    <Stack space="space.200">
+      {scenarios.length > 0 && (
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Text size="small" color="color.text.subtle">Sample changes:</Text>
+          {scenarios.map((s) => (
+            <Button key={s.id} appearance="subtle" onClick={() => loadScenario(s)}>{s.title}</Button>
+          ))}
+        </Inline>
+      )}
+      <Stack space="space.050">
+        <Label labelFor="ingredient">Ingredient being changed</Label>
+        <Select inputId="ingredient" options={ingOptions} value={ingOptions.find((o) => o.value === ingredientId) ?? null} onChange={pickIngredient} placeholder="Choose an ingredient" isSearchable />
+        {current && (
+          <Text size="small" color="color.text.subtle">
+            Today: {current.supplier}; contains {names(current.contains, meta)}; may contain {names(current.mayContain, meta)}
+          </Text>
+        )}
+      </Stack>
+      <Stack space="space.050">
+        <Label labelFor="supplier">Supplier after the change</Label>
+        <Textfield id="supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)} />
+      </Stack>
+      <Inline space="space.200" grow="fill">
+        <Stack space="space.050" grow="fill">
+          <Label labelFor="contains">New specification contains</Label>
+          <Select inputId="contains" isMulti options={allergenOptions} value={toOpts(contains)} onChange={(v) => setContains((v ?? []).map((o) => o.value))} placeholder="None" />
+        </Stack>
+        <Stack space="space.050" grow="fill">
+          <Label labelFor="maycontain">Supplier states may contain (cross-contact)</Label>
+          <Select inputId="maycontain" isMulti options={allergenOptions.filter((o) => !contains.includes(o.value))} value={toOpts(mayContain.filter((c) => !contains.includes(c)))} onChange={(v) => setMayContain((v ?? []).map((o) => o.value))} placeholder="None" />
+        </Stack>
+      </Inline>
+      <Stack space="space.050">
+        <Label labelFor="spec">Specification reference</Label>
+        <TextArea id="spec" value={specRef} onChange={(e) => setSpecRef(e.target.value)} placeholder="Spec sheet number, allergen statement wording" />
+      </Stack>
+      <Inline>
+        <LoadingButton appearance="primary" isLoading={busy} isDisabled={!ingredientId}
+          onClick={() => onSubmit({ ingredientId, supplier, contains, mayContain, specRef })}>
+          Calculate impact
+        </LoadingButton>
+      </Inline>
+    </Stack>
+  );
+}
+
+function ImpactSummary({ sim, meta }) {
+  const c = sim.counts;
+  const nothing = !c.label && !c.supplier && !c.line && !c.resolved;
+  return (
+    <Stack space="space.150">
+      <Text>
+        <Strong>{sim.ingredientName}</Strong>: {sim.previousSupplier} to {sim.change.supplier || sim.previousSupplier}. Contains {names(sim.previousContains, meta)} to {names(sim.change.contains, meta)}.
+        Used in {plural(sim.affectedProducts.length, 'product')}.
+      </Text>
+      {nothing ? (
+        <SectionMessage appearance="success" title="No allergen impact">
+          <Text>No label, supplier or shared line finding changes. The change can be approved without allergen review tasks.</Text>
+        </SectionMessage>
+      ) : (
+        <CountLine items={[
+          { label: `${plural(c.labelProducts, 'label')} to update`, appearance: 'removed', bold: true, show: c.label > 0 },
+          { label: `${plural(c.lines, 'line')} to review`, appearance: 'moved', show: c.lines > 0 },
+          { label: `${plural(c.supplier, 'supplier cross-contact review')}`, appearance: 'moved', show: c.supplier > 0 },
+          { label: `${plural(c.resolved, 'finding')} resolved`, appearance: 'success', show: c.resolved > 0 },
+        ]} />
+      )}
+    </Stack>
+  );
+}
+
+function ImpactDetail({ sim }) {
+  const label = sim.introduced.filter((f) => f.type === 'LABEL_MISSING');
+  const review = sim.introduced.filter((f) => f.severity === 'review');
+  const other = sim.introduced.filter((f) => f.severity === 'info');
+  return (
+    <Stack space="space.200">
+      {label.length > 0 && (
+        <Box xcss={sectionStyle}>
+          <Heading size="xsmall">Mandatory label updates</Heading>
+          <FindingsTable rows={label} showType={false} />
+        </Box>
+      )}
+      {review.length > 0 && (
+        <Box xcss={sectionStyle}>
+          <Heading size="xsmall">Cross-contact reviews</Heading>
+          <FindingsTable rows={review} />
+        </Box>
+      )}
+      {other.length > 0 && (
+        <Box xcss={sectionStyle}>
+          <Heading size="xsmall">Other</Heading>
+          <FindingsTable rows={other} />
+        </Box>
+      )}
+      {sim.resolved.length > 0 && (
+        <Box xcss={sectionStyle}>
+          <Heading size="xsmall">Would no longer apply</Heading>
+          <FindingsTable rows={sim.resolved} />
+        </Box>
+      )}
+    </Stack>
+  );
+}
+
+function TaskTable({ tasks }) {
+  return (
+    <DynamicTable
+      head={{ cells: [{ key: 'k', content: 'Task' }, { key: 's', content: 'Summary' }, { key: 'a', content: 'Assignee' }, { key: 'st', content: 'Status' }] }}
+      rows={tasks.map((t) => ({
+        key: t.issueKey,
+        cells: [
+          { key: 'k', content: <Link href={`/browse/${t.issueKey}`}>{t.issueKey}</Link> },
+          { key: 's', content: <Text size="small">{t.summary}</Text> },
+          { key: 'a', content: <Text size="small">{t.assignee ?? 'Unassigned'}</Text> },
+          { key: 'st', content: <Lozenge appearance={STATUS_APPEARANCE[t.category] ?? 'default'}>{t.status}</Lozenge> },
+        ],
+      }))}
+    />
+  );
+}
+
+function App() {
+  const [meta, setMeta] = useState(null);
+  const [factory, setFactory] = useState(null);
+  const [state, setState] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [editing, setEditing] = useState(false);
+
+  const load = async () => {
+    setError(null);
+    try {
+      const [m, f, s] = await Promise.all([invoke('getMeta'), invoke('getFactory'), invoke('getChange')]);
+      setMeta(m); setFactory(f); setState(s);
+    } catch (e) { setError(errorText(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const run = async (name, fn) => {
+    setBusy(name); setError(null);
+    try { await fn(); } catch (e) { setError(errorText(e)); }
+    setBusy(null);
+  };
+
+  if (!meta || !factory || !state) {
+    return error ? <SectionMessage appearance="error" title="Could not load AllergenTrace"><Text>{error}</Text></SectionMessage> : <Spinner label="Loading" />;
+  }
+
+  if (!factory.data.ingredients.length) {
+    return (
+      <EmptyState
+        header="No recipes yet"
+        description="AllergenTrace needs your ingredients, recipes, labels and production lines. Load the fictional sample factory to try it, or add your data on the AllergenTrace project page."
+        primaryAction={<LoadingButton appearance="primary" isLoading={busy === 'sample'} onClick={() => run('sample', async () => { await invoke('loadSample'); await load(); })}>Load sample factory</LoadingButton>}
+      />
+    );
+  }
+
+  const stage = state.stage ?? 'draft';
+  const sim = state.simulation;
+  const errorBox = error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>;
+
+  if (stage === 'draft' || editing) {
+    return (
+      <Stack space="space.200">
+        {errorBox}
+        <Text color="color.text.subtle">Describe the ingredient or supplier change. AllergenTrace traces it through every recipe, label and shared production line.</Text>
+        <ChangeForm meta={meta} factory={factory} initial={state.change} busy={busy === 'calc'}
+          onSubmit={(change) => run('calc', async () => { const s = await invoke('saveSimulation', { change }); setState(s); setEditing(false); })} />
+      </Stack>
+    );
+  }
+
+  if (stage === 'assessed') {
+    const hasTasks = sim.tasks.length > 0;
+    return (
+      <Stack space="space.200">
+        {errorBox}
+        <ImpactSummary sim={sim} meta={meta} />
+        <Inline space="space.100">
+          {hasTasks ? (
+            <LoadingButton appearance="primary" isLoading={busy === 'tasks'} onClick={() => run('tasks', async () => setState(await invoke('createTasks')))}>
+              Create {plural(sim.tasks.length, 'review task')}
+            </LoadingButton>
+          ) : (
+            <LoadingButton appearance="primary" isLoading={busy === 'approve'} onClick={() => run('approve', async () => setState(await invoke('approve')))}>Approve change</LoadingButton>
+          )}
+          <Button appearance="subtle" onClick={() => setEditing(true)}>Edit change</Button>
+        </Inline>
+        <ImpactDetail sim={sim} />
+        <Text size="small" color="color.text.subtlest">Assessed {shortDate(state.assessedAt)} against current master data. Findings are review prompts for your QA team, not legal advice.</Text>
+      </Stack>
+    );
+  }
+
+  const done = state.tasks.filter((t) => t.category === 'done').length;
+  const total = state.tasks.length;
+
+  if (stage === 'in-review') {
+    const ready = done === total;
+    return (
+      <Stack space="space.200">
+        {errorBox}
+        <ImpactSummary sim={sim} meta={meta} />
+        <SectionMessage appearance={ready ? 'success' : 'warning'} title={ready ? 'All review tasks are done' : `Approval blocked: ${total - done} of ${total} review tasks open`}>
+          <Text>{ready ? 'Approving records the new specification, adds the declarations to the affected labels and extends the cleaning scope of the reviewed lines.' : 'The change cannot be approved until every label, line and supplier review below is done.'}</Text>
+        </SectionMessage>
+        <TaskTable tasks={state.tasks} />
+        <Inline space="space.100">
+          <LoadingButton appearance="primary" isDisabled={!ready} isLoading={busy === 'approve'}
+            onClick={() => run('approve', async () => setState(await invoke('approve')))}>
+            Approve and apply
+          </LoadingButton>
+          <LoadingButton appearance="subtle" isLoading={busy === 'refresh'} onClick={() => run('refresh', async () => setState(await invoke('getChange')))}>Refresh status</LoadingButton>
+        </Inline>
+        <ImpactDetail sim={sim} />
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack space="space.200">
+      {errorBox}
+      <SectionMessage appearance="success" title="Change approved">
+        <Text>Approved by {state.approvedBy?.displayName || 'an approver'} on {shortDate(state.approvedAt)}. {plural(total, 'review task')} done. Master data now uses {sim.change.supplier || sim.previousSupplier} for {sim.ingredientName}.</Text>
+      </SectionMessage>
+      <ImpactSummary sim={sim} meta={meta} />
+      <TaskTable tasks={state.tasks} />
+    </Stack>
+  );
+}
+
+ForgeReconciler.render(<React.StrictMode><App /></React.StrictMode>);
