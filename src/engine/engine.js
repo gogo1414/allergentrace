@@ -80,11 +80,16 @@ function relevantToProduct(code, product) {
   return (product.markets ?? []).some((m) => isRegulated(code, m));
 }
 
+export function assessmentKey(productId, allergen, ingredientId, supplier) {
+  return `${productId}|${allergen}|${ingredientId}|${supplier ?? ''}`;
+}
+
 // All findings for the current data. Each finding has a stable key so before/after can be diffed.
 export function computeFindings(data) {
   const idx = indexData(data);
   const memo = new Map();
   const perLine = lineAllergens(idx, memo);
+  const assessed = new Set((data.assessments ?? []).map((a) => assessmentKey(a.productId, a.allergen, a.ingredientId, a.supplier)));
   const findings = [];
   for (const p of products(idx)) {
     const { contains, mayContain } = resolveRecipe(idx, p.id, memo);
@@ -114,6 +119,9 @@ export function computeFindings(data) {
     const pal = new Set(Object.values(p.labels ?? {}).flatMap((l) => l.mayContain ?? []));
     for (const [code, paths] of mayContain) {
       if (contains.has(code) || !relevantToProduct(code, p)) continue;
+      // A recorded risk assessment closes the review for that product, allergen and supplier source.
+      const sources = [...new Set(paths.map((pp) => pp[0]))];
+      if (sources.every((ingId) => assessed.has(assessmentKey(p.id, code, ingId, idx.ingredients.get(ingId)?.supplier)))) continue;
       findings.push({
         key: `SUPPLIER_CROSS_CONTACT:${p.id}:${code}`,
         type: 'SUPPLIER_CROSS_CONTACT', severity: 'review', productId: p.id, allergen: code,
@@ -271,8 +279,17 @@ export function tasksFromFindings(data, findings, change) {
 }
 
 // After approval: record the new spec and the label declarations the label tasks added.
-export function applyApprovedChange(data, simulation) {
+export function applyApprovedChange(data, simulation, meta = {}) {
   const next = applyIngredientSpec(data, simulation.change);
+  // The supplier review task was done before approval, so its findings count as risk-assessed.
+  next.assessments = next.assessments ?? [];
+  for (const f of simulation.introduced.filter((x) => x.type === 'SUPPLIER_CROSS_CONTACT')) {
+    for (const ingId of new Set(f.paths.map((pp) => pp[0]))) {
+      const supplier = next.ingredients.find((i) => i.id === ingId)?.supplier;
+      next.assessments.push({ productId: f.productId, allergen: f.allergen, ingredientId: ingId, supplier,
+        outcome: 'reviewed', issueKey: meta.issueKey ?? null, at: meta.at ?? null });
+    }
+  }
   for (const f of simulation.introduced.filter((x) => x.type === 'LABEL_MISSING')) {
     const p = next.recipes.find((r) => r.id === f.productId);
     p.labels = p.labels ?? {};
@@ -293,4 +310,29 @@ export function describePath(data, path) {
     if (ing) return ing.supplier ? `${ing.name} (${ing.supplier})` : ing.name;
     return idx.recipes.get(id)?.name ?? id;
   }).join(' → ');
+}
+
+// Record a manual precautionary-labelling decision for open supplier cross-contact findings.
+export function recordAssessment(data, { productId, allergen, outcome, note, by, at }) {
+  const next = structuredClone(data);
+  const p = next.recipes.find((r) => r.id === productId && r.kind === 'product');
+  if (!p) throw new Error(`Unknown product ${productId}`);
+  const idx = indexData(next);
+  const { mayContain } = resolveRecipe(idx, productId);
+  const paths = mayContain.get(allergen);
+  if (!paths) throw new Error('No supplier cross-contact for that allergen');
+  next.assessments = next.assessments ?? [];
+  for (const ingId of new Set(paths.map((pp) => pp[0]))) {
+    next.assessments.push({ productId, allergen, ingredientId: ingId, supplier: idx.ingredients.get(ingId)?.supplier,
+      outcome, note: note ?? '', by: by ?? null, at: at ?? null });
+  }
+  if (outcome === 'pal') {
+    p.labels = p.labels ?? {};
+    for (const m of p.markets ?? []) {
+      const l = (p.labels[m] = p.labels[m] ?? { contains: [], mayContain: [] });
+      l.mayContain = l.mayContain ?? [];
+      if (!l.mayContain.includes(allergen)) l.mayContain.push(allergen);
+    }
+  }
+  return next;
 }

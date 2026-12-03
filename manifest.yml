@@ -37,11 +37,13 @@ modules:
         - What if our chocolate chips switch to soy lecithin?
         - Where is rolled oats used, and on which lines?
         - How does milk get into Chocolate Granola Bites?
+        - Raise a change request for a new rolled oats supplier
       actions:
         - simulate-ingredient-change
         - product-allergen-profile
         - ingredient-where-used
         - open-allergen-findings
+        - create-change-request
   action:
     - key: simulate-ingredient-change
       name: Simulate ingredient change
@@ -116,6 +118,44 @@ modules:
           type: string
           required: false
           description: Optional filter in free text. Can name a market (US, EU, UK), a kind (label, supplier, line, over-declaration) and/or a product, for example "EU label" or "Honey Oat Granola". Leave empty for everything.
+    - key: create-change-request
+      name: Create change request
+      function: actCreateChange
+      actionVerb: CREATE
+      description: >
+        Creates a Jira work item for an ingredient or supplier change, with the allergen impact assessment
+        already attached so the Allergen impact panel opens on the result. Use only after the user confirms.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Key of the Jira project for change requests, for example "FCC". Ask the user if unknown.
+        ingredient:
+          title: Ingredient
+          type: string
+          required: true
+          description: Name of the existing ingredient that changes.
+        supplier:
+          title: New supplier
+          type: string
+          required: false
+          description: New supplier name, if the supplier changes.
+        contains:
+          title: Contains
+          type: string
+          required: true
+          description: Comma-separated allergens the new specification contains, or "none".
+        mayContain:
+          title: May contain
+          type: string
+          required: false
+          description: Comma-separated allergens the supplier declares as possible cross-contact.
+        specReference:
+          title: Specification reference
+          type: string
+          required: false
+          description: Spec sheet number or the supplier's allergen statement wording.
   function:
     - key: resolver
       handler: index.handler
@@ -127,6 +167,8 @@ modules:
       handler: index.actionWhereUsed
     - key: actFindings
       handler: index.actionOpenFindings
+    - key: actCreateChange
+      handler: index.actionCreateChangeRequest
 resources:
   - key: panel
     path: src/frontend/panel.jsx

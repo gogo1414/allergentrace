@@ -1,7 +1,8 @@
 import Resolver from '@forge/resolver';
 import {
-  computeFindings, simulateIngredientChange, applyApprovedChange, whereUsed, productProfile, indexData, describePath,
+  computeFindings, simulateIngredientChange, applyApprovedChange, whereUsed, productProfile, indexData, describePath, recordAssessment,
 } from './engine/engine.js';
+import { importTables, exportTables, TEMPLATES } from './engine/importer.js';
 import { sampleData, SAMPLE_SCENARIOS } from './engine/sample-data.js';
 import { normalizeCodes, parseAllergenText, allergenName, ALLERGEN_CODES, ALLERGENS, REGIMES, MARKETS } from './engine/allergens.js';
 import { presentFinding, presentSimulation } from './engine/present.js';
@@ -197,7 +198,7 @@ resolver.define('approve', async (req) => {
   if (uncovered.length) {
     throw new Error(`Master data changed since the assessment and ${uncovered.length} new review item${uncovered.length === 1 ? ' is' : 's are'} needed (${uncovered.map((t) => t.summary).join('; ')}). Reassess the change.`);
   }
-  const next = applyApprovedChange(data, fresh);
+  const next = applyApprovedChange(data, fresh, { issueKey, at: new Date().toISOString() });
   await store.setFactory(next);
   const me = await jira.getMyself().catch(() => null);
   const approvedAt = new Date().toISOString();
@@ -226,6 +227,35 @@ resolver.define('resetChange', async (req) => {
   if (prop?.tasks?.length) throw new Error('Review tasks already exist. Close them in Jira first.');
   await jira.setChangeProperty(issueKey, { stage: 'draft' });
   return changeState(issueKey);
+});
+
+resolver.define('exportData', async () => ({ tables: exportTables(await store.getFactory()), templates: TEMPLATES }));
+
+resolver.define('importPreview', async (req) => {
+  const res = importTables(req.payload?.tables ?? {}, { company: req.payload?.company });
+  const summary = res.ok ? factorySummary(res.data) : null;
+  return { ok: res.ok, errors: res.errors.slice(0, 30), warnings: res.warnings.slice(0, 30), counts: res.counts, findings: summary?.counts ?? null };
+});
+
+resolver.define('importApply', async (req) => {
+  const res = importTables(req.payload?.tables ?? {}, { company: req.payload?.company });
+  if (!res.ok) throw new Error(`Fix ${res.errors.length} error${res.errors.length === 1 ? '' : 's'} before importing.`);
+  await store.setFactory(res.data);
+  await store.appendAudit({ type: 'IMPORTED', accountId: req.context.accountId,
+    text: `Imported ${res.counts.ingredients} ingredients, ${res.counts.intermediates} intermediates, ${res.counts.products} products and ${res.counts.lines} lines.` });
+  return factorySummary(res.data);
+});
+
+resolver.define('recordAssessment', async (req) => {
+  const { productId, allergen, outcome, note } = req.payload ?? {};
+  if (!['pal', 'no-pal'].includes(outcome)) throw new Error('Choose a decision.');
+  const data = await store.getFactory();
+  const next = recordAssessment(data, { productId, allergen, outcome, note: String(note ?? '').slice(0, 500), by: req.context.accountId, at: new Date().toISOString() });
+  await store.setFactory(next);
+  const p = next.recipes.find((r) => r.id === productId);
+  await store.appendAudit({ type: 'ASSESSED', accountId: req.context.accountId,
+    text: `${p?.name ?? productId}: supplier cross-contact with ${allergenName(allergen)} assessed. ${outcome === 'pal' ? 'Precautionary statement added to its labels.' : 'No precautionary statement needed.'}${note ? ` Note: ${String(note).slice(0, 200)}` : ''}` });
+  return factorySummary(next);
 });
 
 export const handler = resolver.getDefinitions();
@@ -338,5 +368,46 @@ export async function actionOpenFindings(payload = {}) {
     total: findings.length,
     message: findings.length ? undefined : 'No open allergen findings: every label matches its recipe and every shared line is within its verified cleaning scope.',
     findings: findings.map((f) => `${f.severity.toUpperCase()} ${f.typeLabel}: ${f.productName}${f.market ? ` [${f.market}]` : ''} ${f.allergenName}. ${f.action}`),
+  };
+}
+
+// Creates a change-request work item with the assessment already attached, so the panel opens on the result.
+export async function actionCreateChangeRequest(payload) {
+  const data = await store.getFactory();
+  if (!data.ingredients.length) return noData;
+  const projectKey = String(payload.projectKey ?? payload.context?.jira?.projectKey ?? '').trim().toUpperCase();
+  if (!projectKey) return { status: 'needs-project', message: 'Ask the user which Jira project key the change request belongs in.' };
+  const ing = findIngredient(data, payload.ingredient);
+  if (!ing) return { status: 'unknown-ingredient', message: `No ingredient matches "${payload.ingredient}".`, ingredients: data.ingredients.map((i) => i.name) };
+  const contains = parseAllergenText(payload.contains);
+  const change = {
+    ingredientId: ing.id,
+    supplier: payload.supplier ? String(payload.supplier).slice(0, 120) : ing.supplier,
+    contains,
+    mayContain: parseAllergenText(payload.mayContain).filter((c) => !contains.includes(c)),
+    specRef: String(payload.specReference ?? '').slice(0, 1000),
+  };
+  const sim = presentSimulation(data, simulateIngredientChange(data, change));
+  const summary = `Ingredient change: ${ing.name}${change.supplier !== ing.supplier ? ` to ${change.supplier}` : ''}`.slice(0, 250);
+  let created;
+  try {
+    created = await jira.createChangeIssue(projectKey, summary, [
+      `Requested through the Allergen Analyst Rovo agent.`,
+      `Ingredient: ${ing.name}. Supplier: ${ing.supplier} to ${change.supplier}.`,
+      `New specification contains: ${contains.map(allergenName).join(', ') || 'none'}. Supplier states may contain: ${change.mayContain.map(allergenName).join(', ') || 'none'}.`,
+      change.specRef ? `Specification reference: ${change.specRef}` : 'No specification reference given.',
+      `Open the Allergen impact panel on this work item to create review tasks.`,
+    ]);
+  } catch (e) {
+    return { status: 'error', message: `Could not create the work item in ${projectKey}: ${String(e.message).slice(0, 200)}` };
+  }
+  await jira.setChangeProperty(created.key, { stage: 'assessed', change, assessedAt: new Date().toISOString(), assessedBy: null, simulation: sim, tasks: [] });
+  return {
+    status: 'ok',
+    workItem: created.key,
+    note: 'The work item was created with the assessment attached. Review tasks are not created yet; the user opens the Allergen impact panel on the work item to create them.',
+    counts: sim.counts,
+    mandatoryLabelUpdates: sim.labelGroups.map((g) => `${g.productName} [${g.market}] add ${g.allergenName}`),
+    reviewTasksToCreate: sim.tasks.map((t) => t.summary),
   };
 }

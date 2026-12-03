@@ -131,3 +131,18 @@ export async function transitionToDone(issueKey) {
   });
   return t.to?.name ?? t.name;
 }
+
+async function projectByKey(key) {
+  return jira(true, route`/rest/api/3/project/${key}`);
+}
+
+// Create a top-level work item (Task, or the first non-subtask type) for a change request.
+export async function createChangeIssue(projectKey, summary, paragraphs) {
+  const project = await projectByKey(projectKey);
+  const type = await taskTypeFor(project.id);
+  if (!type) throw new Error('No issue type available');
+  return jira(true, route`/rest/api/3/issue`, {
+    method: 'POST',
+    body: JSON.stringify({ fields: { project: { id: project.id }, issuetype: { id: type.id }, summary, description: adfDoc(paragraphs), labels: ['allergentrace'] } }),
+  });
+}

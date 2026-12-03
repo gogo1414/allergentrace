@@ -121,36 +121,62 @@ function ImpactSummary({ sim, meta }) {
   );
 }
 
+function ProductCell({ f, sub }) {
+  return (
+    <Stack space="space.025">
+      <Text>{f.productName}</Text>
+      <Text size="small" color="color.text.subtlest">{sub}</Text>
+    </Stack>
+  );
+}
+
+function CompactTable({ head, rows }) {
+  return (
+    <DynamicTable
+      head={{ cells: head.map((h, i) => ({ key: String(i), content: h })) }}
+      rows={rows.map((r) => ({ key: r.key, cells: r.cells.map((c, i) => ({ key: String(i), content: c })) }))}
+    />
+  );
+}
+
 function ImpactDetail({ sim }) {
   const label = sim.labelGroups ?? sim.introduced.filter((f) => f.type === 'LABEL_MISSING');
-  const review = sim.introduced.filter((f) => f.severity === 'review');
+  const supplier = sim.introduced.filter((f) => f.type === 'SUPPLIER_CROSS_CONTACT');
+  const line = sim.introduced.filter((f) => f.type === 'LINE_CROSS_CONTACT');
   const other = sim.introduced.filter((f) => f.severity === 'info');
+  const section = (title, note, table) => (
+    <Box xcss={sectionStyle}>
+      <Stack space="space.075">
+        <Heading size="xsmall">{title}</Heading>
+        <Text size="small" color="color.text.subtle">{note}</Text>
+        {table}
+      </Stack>
+    </Box>
+  );
   return (
     <Stack space="space.200">
-      {label.length > 0 && (
-        <Box xcss={sectionStyle}>
-          <Heading size="xsmall">Mandatory label updates</Heading>
-          <FindingsTable rows={label} showType={false} />
-        </Box>
-      )}
-      {review.length > 0 && (
-        <Box xcss={sectionStyle}>
-          <Heading size="xsmall">Cross-contact reviews</Heading>
-          <FindingsTable rows={review} />
-        </Box>
-      )}
-      {other.length > 0 && (
-        <Box xcss={sectionStyle}>
-          <Heading size="xsmall">Other</Heading>
-          <FindingsTable rows={other} />
-        </Box>
-      )}
-      {sim.resolved.length > 0 && (
-        <Box xcss={sectionStyle}>
-          <Heading size="xsmall">Would no longer apply</Heading>
-          <FindingsTable rows={sim.resolved} />
-        </Box>
-      )}
+      {label.length > 0 && section('Mandatory label updates',
+        'The allergen is now an ingredient and is on these markets\' legal lists. Add it to the Contains statement.',
+        <CompactTable head={['Product', 'Add', 'How it gets there']} rows={label.map((f) => ({
+          key: f.key,
+          cells: [<ProductCell f={f} sub={`${f.sku} / ${f.market}`} />, <Lozenge appearance="removed" isBold>{f.allergenName}</Lozenge>, <Text size="small">{f.source}</Text>],
+        }))} />)}
+      {supplier.length > 0 && section('Supplier cross-contact',
+        'The supplier says the ingredient may contain this allergen. Risk-assess and verify the supplier. A "may contain" statement is voluntary.',
+        <CompactTable head={['Product', 'May contain', 'Through']} rows={supplier.map((f) => ({
+          key: f.key,
+          cells: [<ProductCell f={f} sub={f.sku} />, <Lozenge appearance="moved">{f.allergenName}</Lozenge>, <Text size="small">{f.source}</Text>],
+        }))} />)}
+      {line.length > 0 && section('Shared line cross-contact',
+        'A new allergen will run on these lines, outside their verified cleaning scope. Verify the cleaning removes it or change the run order.',
+        <CompactTable head={['Product', 'Allergen', 'Line']} rows={line.map((f) => ({
+          key: f.key,
+          cells: [<ProductCell f={f} sub={f.sku} />, <Lozenge appearance="moved">{f.allergenName}</Lozenge>, <Text size="small">{f.lineName}</Text>],
+        }))} />)}
+      {other.length > 0 && section('Possible over-declaration', 'The label declares an allergen the recipe no longer contains. Review whether it is still needed.',
+        <FindingsTable rows={other} showType={false} />)}
+      {sim.resolved.length > 0 && section('Would no longer apply', 'These findings disappear with this change.',
+        <FindingsTable rows={sim.resolved} />)}
     </Stack>
   );
 }

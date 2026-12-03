@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box, Stack, Inline, Text, Strong, Heading, Button, LoadingButton, Select, Label, Textfield,
-  SectionMessage, Lozenge, DynamicTable, EmptyState, Spinner, Tabs, Tab, TabList, TabPanel, UserPicker, Tooltip, xcss,
+  SectionMessage, Lozenge, DynamicTable, EmptyState, Spinner, Tabs, Tab, TabList, TabPanel, UserPicker, Tooltip, TextArea, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { FindingsTable, CountLine, errorText, plural, names, shortDate } from './common.jsx';
 
 const pad = xcss({ paddingBlockStart: 'space.200' });
-const editBox = xcss({ padding: 'space.200', backgroundColor: 'color.background.neutral.subtle.hovered', borderRadius: 'border.radius' });
+const editBox = xcss({ padding: 'space.200', backgroundColor: 'color.background.neutral' });
 
 const SHORT = {
   MILK: 'Milk', EGG: 'Egg', FISH: 'Fish', CRUSTACEAN: 'Crust.', MOLLUSC: 'Moll.', TREE_NUT: 'Tree nut', PEANUT: 'Peanut',
@@ -54,7 +54,7 @@ function Matrix({ factory, meta }) {
   );
 }
 
-function Overview({ factory, meta }) {
+function Overview({ factory, meta, onSaved }) {
   const c = factory.summary.counts;
   const label = factory.summary.findings.filter((f) => f.type === 'LABEL_MISSING');
   const others = factory.summary.findings.filter((f) => f.type !== 'LABEL_MISSING');
@@ -72,13 +72,111 @@ function Overview({ factory, meta }) {
         ]} />
       )}
       <Matrix factory={factory} meta={meta} />
-      {factory.summary.findings.length > 0 && (
+      <SupplierDecisions findings={factory.summary.findings.filter((f) => f.type === 'SUPPLIER_CROSS_CONTACT')} onSaved={onSaved} />
+      {factory.summary.findings.filter((f) => f.type !== 'SUPPLIER_CROSS_CONTACT').length > 0 && (
         <Box xcss={pad}>
           <Heading size="xsmall">Open findings</Heading>
-          <FindingsTable rows={factory.summary.findings} />
+          <FindingsTable rows={factory.summary.findings.filter((f) => f.type !== 'SUPPLIER_CROSS_CONTACT')} />
         </Box>
       )}
       <Text size="small" color="color.text.subtlest">{meta.regimes.map((r) => `${r.market}: ${r.citation}`).join('. ')}. Findings are review prompts, not legal advice.</Text>
+    </Stack>
+  );
+}
+
+function SupplierDecisions({ findings, onSaved }) {
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  if (!findings.length) return null;
+  const decide = async (f, outcome) => {
+    setBusy(`${f.key}:${outcome}`); setError(null);
+    try { await invoke('recordAssessment', { productId: f.productId, allergen: f.allergen, outcome }); await onSaved(); } catch (e) { setError(errorText(e)); }
+    setBusy(null);
+  };
+  return (
+    <Box xcss={pad}>
+      <Stack space="space.100">
+        <Heading size="xsmall">Supplier cross-contact decisions</Heading>
+        <Text size="small" color="color.text.subtle">After a risk assessment, record whether the label should carry a precautionary statement. Precautionary labelling is voluntary in the US, EU and UK. The decision applies until the supplier changes.</Text>
+        {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+        <DynamicTable
+          head={{ cells: [{ key: 'p', content: 'Product' }, { key: 'a', content: 'Allergen' }, { key: 's', content: 'Source' }, { key: 'd', content: 'Decision' }] }}
+          rows={findings.map((f) => ({
+            key: f.key,
+            cells: [
+              { key: 'p', content: <Stack space="space.025"><Text>{f.productName}</Text><Text size="small" color="color.text.subtlest">{f.sku}</Text></Stack> },
+              { key: 'a', content: <Lozenge appearance="moved">{f.allergenName}</Lozenge> },
+              { key: 's', content: <Text size="small">{f.source}</Text> },
+              { key: 'd', content: (
+                <Inline space="space.050" shouldWrap>
+                  <LoadingButton isLoading={busy === `${f.key}:pal`} onClick={() => decide(f, 'pal')}>Add "may contain"</LoadingButton>
+                  <LoadingButton appearance="subtle" isLoading={busy === `${f.key}:no-pal`} onClick={() => decide(f, 'no-pal')}>No statement needed</LoadingButton>
+                </Inline>
+              ) },
+            ],
+          }))}
+        />
+      </Stack>
+    </Box>
+  );
+}
+
+const TABLE_KEYS = [
+  ['ingredients', 'Ingredients'],
+  ['recipes', 'Recipes (one row per component)'],
+  ['labels', 'Labels (one row per product and market)'],
+  ['lines', 'Production lines'],
+];
+
+function ImportData({ factory, onSaved }) {
+  const [tables, setTables] = useState({ ingredients: '', recipes: '', labels: '', lines: '' });
+  const [company, setCompany] = useState(factory.data.company || '');
+  const [templates, setTemplates] = useState(null);
+  const [check, setCheck] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(null);
+  const set = (k, v) => { setTables({ ...tables, [k]: v }); setCheck(null); setDone(null); };
+  const run = async (name, fn) => { setBusy(name); setError(null); try { await fn(); } catch (e) { setError(errorText(e)); } setBusy(null); };
+  const fillCurrent = () => run('fill', async () => { const r = await invoke('exportData'); setTables(r.tables); setTemplates(r.templates); setCheck(null); });
+  const validate = () => run('check', async () => setCheck(await invoke('importPreview', { tables, company })));
+  const apply = () => run('apply', async () => { await invoke('importApply', { tables, company }); setDone('Imported. The overview now shows your data.'); setCheck(null); await onSaved(); });
+  return (
+    <Stack space="space.200">
+      <Text>Paste each table from a spreadsheet, header row first. Tab-separated (copied from Excel or Sheets) and comma-separated both work. Allergens can be written in plain words, for example "milk; soy lecithin". Start from your current data to see the format.</Text>
+      <Inline space="space.100" shouldWrap>
+        <LoadingButton isLoading={busy === 'fill'} onClick={fillCurrent}>Start from current data</LoadingButton>
+      </Inline>
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {done && <SectionMessage appearance="success"><Text>{done}</Text></SectionMessage>}
+      <Stack space="space.050">
+        <Label labelFor="imp-company">Company or site name</Label>
+        <Textfield id="imp-company" value={company} onChange={(e) => setCompany(e.target.value)} />
+      </Stack>
+      {TABLE_KEYS.map(([k, title]) => (
+        <Stack key={k} space="space.050">
+          <Label labelFor={`imp-${k}`}>{title}</Label>
+          <TextArea id={`imp-${k}`} value={tables[k]} onChange={(e) => set(k, e.target.value)} placeholder={(templates?.[k] ?? []).join('\t') || 'Paste with a header row'} />
+        </Stack>
+      ))}
+      <Inline space="space.100">
+        <LoadingButton appearance="primary" isLoading={busy === 'check'} onClick={validate}>Check data</LoadingButton>
+        <LoadingButton appearance="warning" isDisabled={!check?.ok} isLoading={busy === 'apply'} onClick={apply}>Replace current data</LoadingButton>
+      </Inline>
+      {check && (check.ok ? (
+        <SectionMessage appearance="success" title="Ready to import">
+          <Text>{`${plural(check.counts.ingredients, 'ingredient')}, ${plural(check.counts.intermediates, 'intermediate')}, ${plural(check.counts.products, 'product')}, ${plural(check.counts.lines, 'line')}. ${check.findings ? `${plural(check.findings.label, 'undeclared allergen')} and ${plural(check.findings.review, 'cross-contact review')} will show after import.` : ''}`}</Text>
+        </SectionMessage>
+      ) : (
+        <SectionMessage appearance="error" title={`${plural(check.errors.length, 'problem')} to fix`}>
+          <Stack space="space.050">{check.errors.map((e, i) => <Text key={i} size="small">{e}</Text>)}</Stack>
+        </SectionMessage>
+      ))}
+      {check?.warnings?.length > 0 && (
+        <SectionMessage appearance="warning" title="Check these">
+          <Stack space="space.050">{check.warnings.map((w, i) => <Text key={i} size="small">{w}</Text>)}</Stack>
+        </SectionMessage>
+      )}
     </Stack>
   );
 }
@@ -110,7 +208,7 @@ function Ingredients({ factory, meta, onSaved }) {
       <SectionMessage appearance="information">
         <Text>Editing here changes master data immediately and is recorded in the change log. For a real supplier or specification change, raise a Jira work item and use the Allergen impact panel so the review tasks and approval are tracked.</Text>
       </SectionMessage>
-      {editing && (
+      {editing && form && (
         <Box xcss={editBox}>
           <Stack space="space.150">
             <Heading size="xsmall">{editing.name}</Heading>
@@ -334,19 +432,21 @@ function App() {
   return (
     <Stack space="space.200">
       <Text size="small" color="color.text.subtle">{factory.data.company || 'Your factory'}</Text>
-      <Tabs id="at-tabs">
+      <Tabs id="at-tabs" shouldUnmountTabPanelOnChange>
         <TabList>
           <Tab>Overview</Tab>
           <Tab>Ingredients</Tab>
           <Tab>Labels</Tab>
           <Tab>Lines</Tab>
+          <Tab>Import</Tab>
           <Tab>Change log</Tab>
           <Tab>Settings</Tab>
         </TabList>
-        <TabPanel><Box xcss={pad}><Overview factory={factory} meta={meta} /></Box></TabPanel>
+        <TabPanel><Box xcss={pad}><Overview factory={factory} meta={meta} onSaved={load} /></Box></TabPanel>
         <TabPanel><Box xcss={pad}><Ingredients factory={factory} meta={meta} onSaved={load} /></Box></TabPanel>
         <TabPanel><Box xcss={pad}><Labels factory={factory} meta={meta} onSaved={load} /></Box></TabPanel>
         <TabPanel><Box xcss={pad}><Lines factory={factory} meta={meta} onSaved={load} /></Box></TabPanel>
+        <TabPanel><Box xcss={pad}><ImportData factory={factory} onSaved={load} /></Box></TabPanel>
         <TabPanel><Box xcss={pad}><ChangeLog /></Box></TabPanel>
         <TabPanel><Box xcss={pad}><Settings factory={factory} onSaved={load} /></Box></TabPanel>
       </Tabs>
