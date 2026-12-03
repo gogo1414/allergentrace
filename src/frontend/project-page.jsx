@@ -333,10 +333,7 @@ function App() {
 
   return (
     <Stack space="space.200">
-      <Inline spread="space-between" alignBlock="center">
-        <Heading size="medium">AllergenTrace</Heading>
-        <Text size="small" color="color.text.subtle">{factory.data.company || 'Your factory'}</Text>
-      </Inline>
+      <Text size="small" color="color.text.subtle">{factory.data.company || 'Your factory'}</Text>
       <Tabs id="at-tabs">
         <TabList>
           <Tab>Overview</Tab>

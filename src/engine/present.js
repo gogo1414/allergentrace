@@ -1,6 +1,6 @@
 // Turns engine output into rows the UI and the Rovo agent can show without more lookups.
 import { allergenName, REGIMES } from './allergens.js';
-import { indexData, describePath } from './engine.js';
+import { indexData, describePath, applyIngredientSpec } from './engine.js';
 
 const TYPE_LABEL = {
   LABEL_MISSING: 'Mandatory label update',
@@ -53,8 +53,24 @@ export function presentFinding(data, f) {
   };
 }
 
+// One row per product and allergen, listing every market whose label needs it.
+export function groupLabelRows(rows) {
+  const groups = new Map();
+  for (const r of rows.filter((x) => x.type === 'LABEL_MISSING')) {
+    const k = `${r.productId}:${r.allergen}`;
+    if (!groups.has(k)) groups.set(k, { ...r, key: `GROUP:${k}`, markets: [] });
+    groups.get(k).markets.push(r.market);
+  }
+  return [...groups.values()].map((g) => ({
+    ...g,
+    market: g.markets.join(', '),
+    action: `Add ${g.allergenName} to the Contains statement on the ${g.markets.join(', ')} label${g.markets.length > 1 ? 's' : ''}.`,
+  }));
+}
+
 export function presentSimulation(data, sim) {
   const idx = indexData(data);
+  const nextData = applyIngredientSpec(data, sim.change);
   const ing = idx.ingredients.get(sim.change.ingredientId);
   return {
     change: sim.change,
@@ -62,7 +78,8 @@ export function presentSimulation(data, sim) {
     previousSupplier: ing?.supplier ?? '',
     previousContains: ing?.contains ?? [],
     previousMayContain: ing?.mayContain ?? [],
-    introduced: sim.introduced.map((f) => presentFinding(data, f)),
+    introduced: sim.introduced.map((f) => presentFinding(nextData, f)),
+    labelGroups: groupLabelRows(sim.introduced.map((f) => presentFinding(nextData, f))),
     resolved: sim.resolved.map((f) => presentFinding(data, f)),
     affectedProducts: sim.affectedProducts.map((id) => ({ id, name: idx.recipes.get(id)?.name ?? id })),
     affectedLines: sim.affectedLines.map((id) => ({ id, name: idx.lines.get(id)?.name ?? id })),

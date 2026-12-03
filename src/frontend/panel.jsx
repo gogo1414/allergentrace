@@ -86,14 +86,24 @@ function ChangeForm({ meta, factory, initial, onSubmit, busy }) {
   );
 }
 
+function describeChange(sim, meta) {
+  const parts = [];
+  const nextSupplier = sim.change.supplier || sim.previousSupplier;
+  if (nextSupplier !== sim.previousSupplier) parts.push(`supplier ${sim.previousSupplier} → ${nextSupplier}`);
+  else parts.push(`same supplier (${sim.previousSupplier})`);
+  const was = names(sim.previousContains, meta).replace('—', 'none');
+  const now = names(sim.change.contains, meta).replace('—', 'none');
+  parts.push(was === now ? `still contains ${now}` : `contains ${was} → ${now}`);
+  return parts.join('; ');
+}
+
 function ImpactSummary({ sim, meta }) {
   const c = sim.counts;
   const nothing = !c.label && !c.supplier && !c.line && !c.resolved;
   return (
     <Stack space="space.150">
       <Text>
-        <Strong>{sim.ingredientName}</Strong>: {sim.previousSupplier} to {sim.change.supplier || sim.previousSupplier}. Contains {names(sim.previousContains, meta)} to {names(sim.change.contains, meta)}.
-        Used in {plural(sim.affectedProducts.length, 'product')}.
+        <Strong>{sim.ingredientName}</Strong>{`: ${describeChange(sim, meta)}; affects ${plural(sim.affectedProducts.length, 'product')}.`}
       </Text>
       {nothing ? (
         <SectionMessage appearance="success" title="No allergen impact">
@@ -101,7 +111,7 @@ function ImpactSummary({ sim, meta }) {
         </SectionMessage>
       ) : (
         <CountLine items={[
-          { label: `${plural(c.labelProducts, 'label')} to update`, appearance: 'removed', bold: true, show: c.label > 0 },
+          { label: `${plural(c.labelProducts, 'product label')} to update`, appearance: 'removed', bold: true, show: c.label > 0 },
           { label: `${plural(c.lines, 'line')} to review`, appearance: 'moved', show: c.lines > 0 },
           { label: `${plural(c.supplier, 'supplier cross-contact review')}`, appearance: 'moved', show: c.supplier > 0 },
           { label: `${plural(c.resolved, 'finding')} resolved`, appearance: 'success', show: c.resolved > 0 },
@@ -112,7 +122,7 @@ function ImpactSummary({ sim, meta }) {
 }
 
 function ImpactDetail({ sim }) {
-  const label = sim.introduced.filter((f) => f.type === 'LABEL_MISSING');
+  const label = sim.labelGroups ?? sim.introduced.filter((f) => f.type === 'LABEL_MISSING');
   const review = sim.introduced.filter((f) => f.severity === 'review');
   const other = sim.introduced.filter((f) => f.severity === 'info');
   return (
