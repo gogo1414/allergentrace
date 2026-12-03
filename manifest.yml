@@ -1,0 +1,137 @@
+modules:
+  jira:issuePanel:
+    - key: allergen-impact-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Allergen impact
+      icon: resource:static;icon.svg
+  jira:projectPage:
+    - key: allergentrace-project-page
+      resource: projectPage
+      resolver:
+        function: resolver
+      render: native
+      title: AllergenTrace
+  rovo:agent:
+    - key: allergen-analyst
+      name: Allergen Analyst
+      description: Answers allergen questions about your recipes, labels and
+        production lines, and runs what-if checks for ingredient and supplier
+        changes.
+      prompt: resource:prompts;agent-prompt.txt
+      conversationStarters:
+        - Which of our labels or lines need attention right now?
+        - What if our chocolate chips switch to soy lecithin?
+        - Where is rolled oats used, and on which lines?
+        - How does milk get into Chocolate Granola Bites?
+      actions:
+        - simulate-ingredient-change
+        - product-allergen-profile
+        - ingredient-where-used
+        - open-allergen-findings
+  action:
+    - key: simulate-ingredient-change
+      name: Simulate ingredient change
+      function: actSimulate
+      actionVerb: GET
+      description: >
+        What-if for changing an ingredient's spec or supplier. Returns mandatory
+        label updates per market (US, EU, UK), supplier and shared-line
+        cross-contact reviews, and the review tasks it would create. Saves nothing.
+      inputs:
+        ingredient:
+          title: Ingredient
+          type: string
+          required: true
+          description: Name of the existing ingredient, for example "chocolate chips" or
+            "herb seasoning blend".
+        supplier:
+          title: New supplier
+          type: string
+          required: false
+          description: Name of the new supplier, if the supplier changes.
+        contains:
+          title: Contains
+          type: string
+          required: true
+          description: Comma-separated allergens the new specification contains as
+            ingredients, for example "milk, soy". Use "none" if it contains
+            none.
+        mayContain:
+          title: May contain
+          type: string
+          required: false
+          description: Comma-separated allergens the supplier declares as possible
+            cross-contact, for example "sesame". Leave empty if none.
+    - key: product-allergen-profile
+      name: Product allergen profile
+      function: actProfile
+      actionVerb: GET
+      description: >
+        Returns the allergens a finished product contains with the ingredient
+        path for each, supplier cross-contact, the declared label per market,
+        and open findings for that product.
+      inputs:
+        product:
+          title: Product
+          type: string
+          required: true
+          description: Product name or SKU, for example "Honey Oat Granola" or "NB-202".
+    - key: ingredient-where-used
+      name: Ingredient where-used
+      function: actWhereUsed
+      actionVerb: GET
+      description: Lists every intermediate and finished product that uses an
+        ingredient, including through nested recipes, with markets and
+        production lines.
+      inputs:
+        ingredient:
+          title: Ingredient
+          type: string
+          required: true
+          description: Ingredient name, for example "rolled oats".
+    - key: open-allergen-findings
+      name: Open allergen findings
+      function: actFindings
+      actionVerb: GET
+      description: Lists every current mandatory label gap, supplier cross-contact
+        review, shared-line cross-contact review and possible over-declaration
+        across all products.
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Optional free text such as "all". Ignored.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: actSimulate
+      handler: index.actionSimulate
+    - key: actProfile
+      handler: index.actionProductProfile
+    - key: actWhereUsed
+      handler: index.actionWhereUsed
+    - key: actFindings
+      handler: index.actionOpenFindings
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: projectPage
+    path: src/frontend/project-page.jsx
+  - key: prompts
+    path: prompts
+  - key: static
+    path: static
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+  id: ari:cloud:ecosystem::app/508d164a-3318-409a-bef7-7dde2a8b8bba
