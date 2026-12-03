@@ -202,7 +202,7 @@ resolver.define('approve', async (req) => {
   const prop = await jira.getChangeProperty(issueKey);
   prop.stage = 'approved';
   prop.approvedAt = approvedAt;
-  prop.approvedBy = { accountId: req.context.accountId, displayName: me?.displayName ?? '' };
+  prop.approvedBy = { accountId: req.context.accountId };
   await jira.setChangeProperty(issueKey, prop);
   await store.appendAudit({
     type: 'CHANGE_APPROVED', accountId: req.context.accountId, issueKey,

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box, Stack, Inline, Text, Strong, Heading, Button, LoadingButton, Select, Textfield, TextArea, Label,
-  SectionMessage, Lozenge, DynamicTable, EmptyState, Spinner, Link, xcss,
+  SectionMessage, Lozenge, DynamicTable, EmptyState, Spinner, Link, User, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { FindingsTable, CountLine, errorText, plural, names, shortDate, STATUS_APPEARANCE } from './common.jsx';
@@ -275,7 +275,10 @@ function App() {
     <Stack space="space.200">
       {errorBox}
       <SectionMessage appearance="success" title="Change approved">
-        <Text>Approved by {state.approvedBy?.displayName || 'an approver'} on {shortDate(state.approvedAt)}. {plural(total, 'review task')} done. Master data now uses {sim.change.supplier || sim.previousSupplier} for {sim.ingredientName}.</Text>
+        <Stack space="space.100">
+          <Inline space="space.100" alignBlock="center"><Text>Approved {shortDate(state.approvedAt)} by</Text>{state.approvedBy?.accountId ? <User accountId={state.approvedBy.accountId} /> : <Text>an approver</Text>}</Inline>
+          <Text>{`${plural(total, 'review task')} done. Master data now uses ${sim.change.supplier || sim.previousSupplier} for ${sim.ingredientName}.`}</Text>
+        </Stack>
       </SectionMessage>
       <ImpactSummary sim={sim} meta={meta} />
       <TaskTable tasks={state.tasks} />
