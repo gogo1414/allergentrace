@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  recordAssessment, computeFindings, simulateIngredientChange, applyApprovedChange, whereUsed,
+  recordAssessment, computeFindings, simulateIngredientChange, applyApprovedChange, whereUsed, supplierDecisionsNeeded,
   productProfile, RecipeCycleError, applyIngredientSpec, indexData, resolveRecipe, describePath,
 } from '../src/engine/engine.js';
 import { sampleData, SAMPLE_SCENARIOS } from '../src/engine/sample-data.js';
@@ -79,6 +79,22 @@ test('approving a change applies spec, labels and cleaning scope and leaves no n
   assert.ok(next.lines.find((l) => l.id === 'L2').cleaningValidated.includes('SOY'));
   // original data is untouched
   assert.ok(!data.recipes.find((r) => r.id === 'P-CLASSIC').labels.US.contains.includes('SOY'));
+});
+
+test('supplier review outcome: "may contain" decision reaches every market label of the affected products', () => {
+  const data = sampleData();
+  const sim = simulateIngredientChange(data, scenario('choc-chip-supplier'));
+  assert.deepEqual(supplierDecisionsNeeded(sim), ['SESAME']);
+  const affected = [...new Set(sim.introduced.filter((f) => f.type === 'SUPPLIER_CROSS_CONTACT').map((f) => f.productId))];
+  const pal = applyApprovedChange(data, sim, { decisions: { SESAME: 'pal' } });
+  for (const id of affected) {
+    const p = pal.recipes.find((r) => r.id === id);
+    for (const m of p.markets) assert.ok(p.labels[m].mayContain.includes('SESAME'), `${id} ${m}`);
+  }
+  assert.ok(pal.assessments.filter((a) => a.allergen === 'SESAME').every((a) => a.outcome === 'pal'));
+  const none = applyApprovedChange(data, sim, { decisions: { SESAME: 'no-pal' } });
+  assert.ok(!none.recipes.find((r) => r.id === affected[0]).labels.US.mayContain.includes('SESAME'));
+  assert.deepEqual(computeFindings(none), []);
 });
 
 test('PAL on the label is reported but does not hide the cross-contact review', () => {

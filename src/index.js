@@ -1,6 +1,6 @@
 import Resolver from '@forge/resolver';
 import {
-  computeFindings, simulateIngredientChange, applyApprovedChange, whereUsed, productProfile, indexData, describePath, recordAssessment,
+  computeFindings, simulateIngredientChange, applyApprovedChange, supplierDecisionsNeeded, whereUsed, productProfile, indexData, describePath, recordAssessment,
 } from './engine/engine.js';
 import { importTables, exportTables, TEMPLATES } from './engine/importer.js';
 import { sampleData, SAMPLE_SCENARIOS } from './engine/sample-data.js';
@@ -198,9 +198,11 @@ resolver.define('approve', async (req) => {
   if (uncovered.length) {
     throw new Error(`Master data changed since the assessment and ${uncovered.length} new review item${uncovered.length === 1 ? ' is' : 's are'} needed (${uncovered.map((t) => t.summary).join('; ')}). Reassess the change.`);
   }
-  const next = applyApprovedChange(data, fresh, { issueKey, at: new Date().toISOString() });
+  const decisions = Object.fromEntries(Object.entries(state.supplierDecisions ?? {}).map(([k, v]) => [k, v.outcome]));
+  const undecided = supplierDecisionsNeeded(fresh).filter((c) => !decisions[c]);
+  if (undecided.length) throw new Error(`Record the supplier review outcome for ${undecided.map(allergenName).join(', ')} first.`);
+  const next = applyApprovedChange(data, fresh, { issueKey, at: new Date().toISOString(), decisions });
   await store.setFactory(next);
-  const me = await jira.getMyself().catch(() => null);
   const approvedAt = new Date().toISOString();
   const prop = await jira.getChangeProperty(issueKey);
   prop.stage = 'approved';
@@ -214,10 +216,24 @@ resolver.define('approve', async (req) => {
   let movedTo = null;
   try { movedTo = await jira.transitionToDone(issueKey); } catch (e) { movedTo = null; }
   await jira.addComment(issueKey, [
-    `Change approved in AllergenTrace by ${me?.displayName ?? 'the approver'}. All ${state.tasks.length} review tasks were done.`,
+    `Change approved in AllergenTrace. All ${state.tasks.length} review tasks were done.`,
     `Master data updated: ${state.simulation.ingredientName} now from ${state.change.supplier || 'the same supplier'}; label declarations and verified cleaning scope updated.`,
+    ...Object.entries(decisions).map(([code, o]) => `Supplier review outcome for ${allergenName(code)}: ${o === 'pal' ? '"may contain" added to the affected labels' : 'no precautionary statement needed'}.`),
   ]);
   return { ...(await changeState(issueKey)), movedTo };
+});
+
+// QA records the outcome of the supplier cross-contact review for one allergen before approval.
+resolver.define('setSupplierDecision', async (req) => {
+  const issueKey = issueKeyFrom(req);
+  const { allergen, outcome } = req.payload ?? {};
+  if (!['pal', 'no-pal'].includes(outcome)) throw new Error('Unknown outcome.');
+  const prop = await jira.getChangeProperty(issueKey);
+  if (prop?.stage !== 'in-review') throw new Error('Supplier outcomes are recorded while the change is in review.');
+  if (!supplierDecisionsNeeded(prop.simulation).includes(allergen)) throw new Error('No supplier cross-contact review for that allergen.');
+  prop.supplierDecisions = { ...(prop.supplierDecisions ?? {}), [allergen]: { outcome, by: req.context.accountId, at: new Date().toISOString() } };
+  await jira.setChangeProperty(issueKey, prop);
+  return changeState(issueKey);
 });
 
 resolver.define('resetChange', async (req) => {
@@ -231,14 +247,23 @@ resolver.define('resetChange', async (req) => {
 
 resolver.define('exportData', async () => ({ tables: exportTables(await store.getFactory()), templates: TEMPLATES }));
 
+// Recorded supplier assessments are not part of the pasted tables; keep the ones that still match the imported data.
+function carryAssessments(current, res) {
+  if (!res.ok) return res;
+  const ings = new Map(res.data.ingredients.map((i) => [i.id, i.supplier]));
+  const prods = new Set(res.data.recipes.filter((r) => r.kind === 'product').map((r) => r.id));
+  res.data.assessments = (current.assessments ?? []).filter((a) => prods.has(a.productId) && ings.get(a.ingredientId) === a.supplier);
+  return res;
+}
+
 resolver.define('importPreview', async (req) => {
-  const res = importTables(req.payload?.tables ?? {}, { company: req.payload?.company });
+  const res = carryAssessments(await store.getFactory(), importTables(req.payload?.tables ?? {}, { company: req.payload?.company }));
   const summary = res.ok ? factorySummary(res.data) : null;
   return { ok: res.ok, errors: res.errors.slice(0, 30), warnings: res.warnings.slice(0, 30), counts: res.counts, findings: summary?.counts ?? null };
 });
 
 resolver.define('importApply', async (req) => {
-  const res = importTables(req.payload?.tables ?? {}, { company: req.payload?.company });
+  const res = carryAssessments(await store.getFactory(), importTables(req.payload?.tables ?? {}, { company: req.payload?.company }));
   if (!res.ok) throw new Error(`Fix ${res.errors.length} error${res.errors.length === 1 ? '' : 's'} before importing.`);
   await store.setFactory(res.data);
   await store.appendAudit({ type: 'IMPORTED', accountId: req.context.accountId,

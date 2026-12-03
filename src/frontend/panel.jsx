@@ -276,15 +276,40 @@ function App() {
   const total = state.tasks.length;
 
   if (stage === 'in-review') {
-    const ready = done === total;
+    const needed = [...new Set(sim.introduced.filter((f) => f.type === 'SUPPLIER_CROSS_CONTACT').map((f) => f.allergen))];
+    const decisions = state.supplierDecisions ?? {};
+    const undecided = needed.filter((c) => !decisions[c]);
+    const ready = done === total && !undecided.length;
+    const blockedTitle = done < total
+      ? `Approval blocked: ${total - done} of ${total} review tasks open`
+      : `Approval blocked: record the supplier review outcome for ${names(undecided, meta)}`;
     return (
       <Stack space="space.200">
         {errorBox}
         <ImpactSummary sim={sim} meta={meta} />
-        <SectionMessage appearance={ready ? 'success' : 'warning'} title={ready ? 'All review tasks are done' : `Approval blocked: ${total - done} of ${total} review tasks open`}>
-          <Text>{ready ? 'Approving records the new specification, adds the declarations to the affected labels and extends the cleaning scope of the reviewed lines.' : 'The change cannot be approved until every label, line and supplier review below is done.'}</Text>
+        <SectionMessage appearance={ready ? 'success' : 'warning'} title={ready ? 'Ready to approve' : blockedTitle}>
+          <Text>{ready ? 'Approving records the new specification, adds the declarations to the affected labels, applies the supplier review outcome and extends the cleaning scope of the reviewed lines.' : 'The change cannot be approved until every label, line and supplier review below is done and the supplier review outcome is recorded.'}</Text>
         </SectionMessage>
         <TaskTable tasks={state.tasks} />
+        {needed.length > 0 && (
+          <Stack space="space.100">
+            <Heading size="xsmall">Supplier review outcome</Heading>
+            <Text size="small" color="color.text.subtle">Precautionary labelling is voluntary. Record what the supplier review decided; it is applied to the affected labels on approval.</Text>
+            {needed.map((code) => {
+              const products = new Set(sim.introduced.filter((f) => f.type === 'SUPPLIER_CROSS_CONTACT' && f.allergen === code).map((f) => f.productId)).size;
+              const chosen = decisions[code]?.outcome;
+              const pick = (outcome) => run(`dec-${code}-${outcome}`, async () => setState(await invoke('setSupplierDecision', { allergen: code, outcome })));
+              return (
+                <Inline key={code} space="space.100" alignBlock="center">
+                  <Text><Strong>{names([code], meta)}</Strong>{` (${plural(products, 'product')})`}</Text>
+                  <LoadingButton appearance={chosen === 'pal' ? 'primary' : 'default'} isLoading={busy === `dec-${code}-pal`} onClick={() => pick('pal')}>Add "may contain"</LoadingButton>
+                  <LoadingButton appearance={chosen === 'no-pal' ? 'primary' : 'default'} isLoading={busy === `dec-${code}-no-pal`} onClick={() => pick('no-pal')}>No statement needed</LoadingButton>
+                  {chosen && <Lozenge appearance="success">Recorded</Lozenge>}
+                </Inline>
+              );
+            })}
+          </Stack>
+        )}
         <Inline space="space.100">
           <LoadingButton appearance="primary" isDisabled={!ready} isLoading={busy === 'approve'}
             onClick={() => run('approve', async () => setState(await invoke('approve')))}>
@@ -304,6 +329,9 @@ function App() {
         <Stack space="space.100">
           <Inline space="space.100" alignBlock="center"><Text>Approved {shortDate(state.approvedAt)} by</Text>{state.approvedBy?.accountId ? <User accountId={state.approvedBy.accountId} /> : <Text>an approver</Text>}</Inline>
           <Text>{`${plural(total, 'review task')} done. Master data now uses ${sim.change.supplier || sim.previousSupplier} for ${sim.ingredientName}.`}</Text>
+          {Object.entries(state.supplierDecisions ?? {}).map(([code, d]) => (
+            <Text key={code}>{`Supplier review outcome for ${names([code], meta)}: ${d.outcome === 'pal' ? '"may contain" added to the affected labels.' : 'no precautionary statement needed.'}`}</Text>
+          ))}
         </Stack>
       </SectionMessage>
       <ImpactSummary sim={sim} meta={meta} />

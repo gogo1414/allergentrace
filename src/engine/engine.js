@@ -278,16 +278,33 @@ export function tasksFromFindings(data, findings, change) {
   return tasks;
 }
 
-// After approval: record the new spec and the label declarations the label tasks added.
+// Allergens that the supplier review of this change has to decide on (precautionary statement or not).
+export function supplierDecisionsNeeded(simulation) {
+  return [...new Set(simulation.introduced.filter((x) => x.type === 'SUPPLIER_CROSS_CONTACT').map((x) => x.allergen))];
+}
+
+// After approval: record the new spec, the label declarations the label tasks added,
+// and the outcome QA recorded for each supplier cross-contact allergen.
+// meta.decisions maps allergen code -> 'pal' (add "may contain") | 'no-pal' (no statement needed).
 export function applyApprovedChange(data, simulation, meta = {}) {
   const next = applyIngredientSpec(data, simulation.change);
-  // The supplier review task was done before approval, so its findings count as risk-assessed.
+  const decisions = meta.decisions ?? {};
   next.assessments = next.assessments ?? [];
   for (const f of simulation.introduced.filter((x) => x.type === 'SUPPLIER_CROSS_CONTACT')) {
+    const outcome = decisions[f.allergen] ?? 'reviewed';
     for (const ingId of new Set(f.paths.map((pp) => pp[0]))) {
       const supplier = next.ingredients.find((i) => i.id === ingId)?.supplier;
       next.assessments.push({ productId: f.productId, allergen: f.allergen, ingredientId: ingId, supplier,
-        outcome: 'reviewed', issueKey: meta.issueKey ?? null, at: meta.at ?? null });
+        outcome, issueKey: meta.issueKey ?? null, at: meta.at ?? null });
+    }
+    if (outcome === 'pal') {
+      const p = next.recipes.find((r) => r.id === f.productId);
+      p.labels = p.labels ?? {};
+      for (const m of p.markets ?? []) {
+        const l = (p.labels[m] = p.labels[m] ?? { contains: [], mayContain: [] });
+        l.mayContain = l.mayContain ?? [];
+        if (!l.mayContain.includes(f.allergen) && !(l.contains ?? []).includes(f.allergen)) l.mayContain.push(f.allergen);
+      }
     }
   }
   for (const f of simulation.introduced.filter((x) => x.type === 'LABEL_MISSING')) {

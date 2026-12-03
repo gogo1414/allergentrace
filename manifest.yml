@@ -17,14 +17,14 @@ modules:
   jira:workflowValidator:
     - key: allergen-review-gate
       name: AllergenTrace review gate
-      description: Blocks the transition while an AllergenTrace change on this work item has open or uncreated review tasks.
+      description: Blocks the transition until the AllergenTrace change on this work item is approved in the Allergen impact panel.
       expression: >-
         issue.properties['allergentrace-change'] == null
         || issue.properties['allergentrace-change'].stage == 'draft'
         || issue.properties['allergentrace-change'].stage == 'approved'
         || (issue.properties['allergentrace-change'].stage == 'assessed'
             && issue.properties['allergentrace-change'].simulation.tasks.length == 0)
-      errorMessage: "AllergenTrace: this ingredient change still has allergen reviews to finish. Complete the review tasks, then use Approve and apply in the Allergen impact panel."
+      errorMessage: "AllergenTrace: this ingredient change is not approved yet. Finish its review tasks, then use Approve and apply in the Allergen impact panel."
   rovo:agent:
     - key: allergen-analyst
       name: Allergen Analyst
