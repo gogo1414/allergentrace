@@ -4,6 +4,7 @@
   "description": "Allergen change impact for food manufacturers on Jira (Forge app)",
   "main": "index.js",
   "license": "MIT",
+  "author": "Junsoo Kim",
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.js",

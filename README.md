@@ -1,0 +1,50 @@
+# AllergenTrace
+
+Allergen change control for food manufacturers, built on Atlassian Forge for Jira.
+
+When a food plant swaps an ingredient or a supplier, someone has to work out which finished products now carry a new allergen, which market labels must change, and which shared production lines now need a cleaning review. Today that usually means searching spreadsheets. AllergenTrace does the tracing inside the Jira work item where the change is requested, turns the result into review tasks for the right people, and blocks approval until those tasks are done.
+
+## What it does
+
+- **Allergen impact panel on any Jira work item.** Pick the ingredient, enter the new supplier and what the new specification contains or may contain. AllergenTrace walks the recipe graph (ingredients, nested intermediates, finished products) and reports:
+  - **Mandatory label updates** per market. The allergen is now an ingredient, it is on that market's legal list (US 9, EU 14, UK 14) and the label does not declare it.
+  - **Supplier cross-contact reviews.** The supplier says the ingredient may contain an allergen. Risk assessment and supplier verification, with precautionary labelling shown as voluntary.
+  - **Shared-line cross-contact reviews.** A new allergen enters a production line whose verified cleaning scope does not cover it, so other products on that line are at risk.
+  - The ingredient path for every finding, for example `Semi-sweet chocolate chips (Valrosa Foods) → Chocolate chunk dough → Double Chocolate Cookie`.
+- **Review tasks with owners.** One click creates sub-tasks per product label, per production line and per supplier, assigned to the label, line and QA owners set on the project page.
+- **Approval gate.** The change cannot be approved while any review task is open. On approval AllergenTrace re-checks the change against current master data, records the new specification, updates label declarations and line cleaning scope, comments on the work item and moves it to done.
+- **Project page.** A products-by-allergens matrix with per-market label status, ingredient, label and line editing, a change log and assignee settings.
+- **Rovo agent "Allergen Analyst".** Answers questions such as "where is rolled oats used?" or "what if our whey supplier's spec contains soy?" by calling four Forge actions that run the same engine. Other agents can call these actions as tools.
+
+## How it is built
+
+- Forge modules: `jira:issuePanel`, `jira:projectPage`, `rovo:agent`, `action` (x4), Forge KVS storage, Jira issue properties for change state.
+- UI Kit (native rendering), no external services, no data leaves Atlassian.
+- A deterministic engine in `src/engine` (recipe graph resolution with cycle detection, per-market label diff, supplier and line cross-contact rules, change simulation, task grouping). Covered by unit tests in `test/`.
+
+## Try it (for judges)
+
+1. Install the app on a Jira site where you are a site admin, using the installation link in the Devpost submission.
+2. Open any Jira project and choose **AllergenTrace** in the project navigation (it may sit under **More**). Click **Load sample factory**. This loads a fictional bakery with 23 ingredients, 11 products, 3 lines and US/EU/UK labels.
+3. Create a work item in the same project, for example "Switch chocolate chip supplier". Open it, click the **Apps** button under the title and choose **Allergen impact**.
+4. Click the sample change **Switch chocolate chip supplier to Valrosa Foods**, then **Calculate impact**. You should see soy label updates for four products in their markets, a sesame supplier review, and soy cross-contact reviews on Lines 1 and 2.
+5. Click **Create 7 review tasks**. Approval stays blocked until the sub-tasks are done. Move them to Done, click **Refresh status**, then **Approve and apply**.
+6. Try the second sample change (celery in the herb blend) on another work item. Only the EU and UK labels are flagged, because celery is not on the US list.
+7. Rovo: open Rovo chat, choose **Allergen Analyst** from the agent list (Browse agents) and ask "Where is rolled oats used, and on which lines?".
+
+The sample company, suppliers and products are fictional. Findings are review prompts for a QA team, not legal advice.
+
+## Development
+
+```bash
+npm install
+npm test            # engine unit tests
+forge deploy
+forge install
+```
+
+Node 22.23.4+ or 24.x and Forge CLI 16+.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Privacy: [PRIVACY.md](PRIVACY.md). Terms: [TERMS.md](TERMS.md).
